@@ -1,0 +1,335 @@
+<div>
+  @let summary = store.activeUserSummary();
+  @let net = summary.netBalance;
+
+  <!-- Net Balance Banner -->
+  <div
+    class="net-balance-banner"
+    [class.positive]="net > 0.01"
+    [class.negative]="net < -0.01"
+  >
+    <div>
+      <span class="banner-eyebrow">
+        Personal Ledger Summary • {{ store.activeUser()?.name }}
+      </span>
+      <h1 class="tabular-nums banner-heading">
+        @if (net > 0.01) {
+          Overall, friends owe you {{ fmt(net) }}
+        } @else if (net < -0.01) {
+          Overall, you owe {{ fmtAbs(net) }}
+        } @else {
+          You are completely settled up across all groups
+        }
+      </h1>
+      <p class="banner-subtext">
+        @if (summary.owedToYou > 0 || summary.youOwe > 0) {
+          <span class="tabular-nums">
+            Owed to you in groups:
+            <strong style="color: var(--positive-ink)">
+              {{ fmt(summary.owedToYou) }}
+            </strong>
+            • You owe in groups:
+            <strong style="color: var(--negative-ink)">
+              {{ fmt(summary.youOwe) }}
+            </strong>
+          </span>
+        } @else {
+          Every shared bill has been reconciled.
+        }
+      </p>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 10px">
+      <app-button
+        variant="secondary"
+        [icon]="ArrowLeftRightIcon"
+        (clicked)="navigateTo('/settlements')"
+      >
+        Settle Up
+      </app-button>
+      <app-button
+        variant="primary"
+        [icon]="PlusIcon"
+        (clicked)="store.openExpenseModal()"
+      >
+        Log Expense
+      </app-button>
+    </div>
+  </div>
+
+  <!-- 4 KPI StatCards -->
+  <div class="grid-4">
+    <app-stat-card
+      label="Total Group Spend"
+      [value]="fmt(summary.totalGroupSpend)"
+      [subtext]="'Across ' + store.groups().length + ' active groups'"
+      [icon]="LayersIcon"
+      tone="brand"
+    />
+    <app-stat-card
+      label="Total You Paid"
+      [value]="fmt(summary.totalPaid)"
+      subtext="Bills fronted by you"
+      [icon]="WalletIcon"
+      tone="neutral"
+    />
+    <app-stat-card
+      label="Your Fair Share"
+      [value]="fmt(summary.totalShare)"
+      subtext="Your portion of splits"
+      [icon]="TrendingDownIcon"
+      tone="neutral"
+    />
+    <app-stat-card
+      label="Net Balance"
+      [value]="(net > 0.01 ? '+' : '') + fmt(net)"
+      [subtext]="
+        net > 0.01
+          ? 'Net creditor position'
+          : net < -0.01
+            ? 'Net debtor position'
+            : 'Balanced to zero'
+      "
+      [icon]="TrendingUpIcon"
+      [tone]="net > 0.01 ? 'positive' : net < -0.01 ? 'negative' : 'neutral'"
+    />
+  </div>
+
+  <!-- Main Two-Column Content -->
+  <div class="dashboard-layout">
+    <div class="column-stack">
+      <!-- Active Groups Card -->
+      <app-card>
+        <app-card-header
+          title="Shared Groups"
+          subtitle="Click any group to inspect member balances & split bills"
+        >
+          <app-button
+            variant="outline"
+            size="sm"
+            [icon]="PlusIcon"
+            (clicked)="createGroupOpen.set(true)"
+          >
+            New Group
+          </app-button>
+        </app-card-header>
+
+        <div class="group-mini-grid">
+          @for (grp of store.groupSummaries(); track grp.id) {
+            <a [routerLink]="['/groups', grp.id]" class="group-mini-card">
+              <div>
+                <div class="mini-card-top">
+                  <app-badge tone="brand">{{ grp.type }}</app-badge>
+                  <span class="tabular-nums mini-card-count">
+                    {{ grp.expenseCount }} bills
+                  </span>
+                </div>
+                <h4 style="font-size: 0.95rem; font-weight: 700">
+                  {{ grp.name }}
+                </h4>
+                <div class="tabular-nums mini-card-total">
+                  Total: {{ fmt(grp.totalSpend) }}
+                </div>
+              </div>
+
+              <div class="mini-card-footer">
+                <app-avatar-stack [members]="grp.members" size="xs" [max]="4" />
+                <app-badge
+                  [tone]="
+                    grp.activeUserNet > 0.01
+                      ? 'positive'
+                      : grp.activeUserNet < -0.01
+                        ? 'negative'
+                        : 'neutral'
+                  "
+                >
+                  @if (grp.activeUserNet > 0.01) {
+                    +{{ fmt(grp.activeUserNet) }}
+                  } @else if (grp.activeUserNet < -0.01) {
+                    {{ fmt(grp.activeUserNet) }}
+                  } @else {
+                    Settled
+                  }
+                </app-badge>
+              </div>
+            </a>
+          }
+        </div>
+      </app-card>
+
+      <!-- Recent Expenses Ledger Preview -->
+      <app-card>
+        <app-card-header
+          title="Recent Expenses"
+          subtitle="Click any item to inspect participant split shares"
+        >
+          <a routerLink="/expenses" class="card-action-link">
+            <span>Full Ledger</span>
+            <lucide-icon [img]="ArrowRightIcon" [size]="15" />
+          </a>
+        </app-card-header>
+
+        @if (recentExpenses().length === 0) {
+          <app-empty-state
+            title="No expenses logged yet"
+            description="Add your first shared bill to start calculating splits."
+          >
+            <app-button
+              variant="primary"
+              size="sm"
+              [icon]="PlusIcon"
+              (clicked)="store.openExpenseModal()"
+            >
+              Add First Expense
+            </app-button>
+          </app-empty-state>
+        } @else {
+          <div class="expense-feed">
+            @for (exp of recentExpenses(); track exp.id) {
+              <app-expense-item
+                [expense]="exp"
+                [members]="store.members()"
+                [group]="groupMap().get(exp.groupId)"
+                [activeUserId]="store.activeUserId()"
+                [currency]="store.currency()"
+                (editExpense)="store.openExpenseModal({ editingExpense: $event })"
+                (deleteExpense)="store.deleteExpense($event)"
+              />
+            }
+          </div>
+        }
+      </app-card>
+    </div>
+
+    <!-- Right Column: Simplified Settlements & Top Categories -->
+    <div class="column-stack">
+      <app-card>
+        <app-card-header
+          title="Recommended Settle-Up"
+          subtitle="Minimum transfers to clear balances"
+        >
+          <a routerLink="/settlements" class="card-action-link">
+            All details →
+          </a>
+        </app-card-header>
+
+        @if (store.overallTransfers().length === 0) {
+          <app-empty-state
+            [icon]="CheckCircle2Icon"
+            title="Everyone is settled!"
+            description="Zero pending repayments across all groups."
+          />
+        } @else {
+          <div class="settlement-stack">
+            @for (tr of store.overallTransfers(); track tr.id) {
+              @let dir = transferDirection(tr);
+              @let involves =
+                tr.fromId === store.activeUserId() ||
+                tr.toId === store.activeUserId();
+              <div
+                class="settlement-ticket"
+                [class.involves-active]="involves"
+                [class.incoming]="dir === 'incoming'"
+                [class.outgoing]="dir === 'outgoing'"
+              >
+                <div class="ticket-left">
+                  <app-avatar
+                    [name]="tr.fromMember.name"
+                    [color]="tr.fromMember.color"
+                    size="sm"
+                  />
+                  <div style="font-size: 0.83rem">
+                    <div>
+                      <strong>
+                        {{
+                          tr.fromId === store.activeUserId()
+                            ? 'You'
+                            : tr.fromMember.name.split(' ')[0]
+                        }}
+                      </strong>
+                      <span style="color: var(--text-muted)"> owes </span>
+                      <strong>
+                        {{
+                          tr.toId === store.activeUserId()
+                            ? 'You'
+                            : tr.toMember.name.split(' ')[0]
+                        }}
+                      </strong>
+                    </div>
+                    <div
+                      class="tabular-nums ticket-amount"
+                      [style.color]="
+                        dir === 'incoming'
+                          ? 'var(--positive-ink)'
+                          : dir === 'outgoing'
+                            ? 'var(--negative-ink)'
+                            : 'var(--text-primary)'
+                      "
+                    >
+                      {{ fmt(tr.amount) }}
+                    </div>
+                  </div>
+                </div>
+
+                <app-button
+                  [variant]="involves ? 'primary' : 'secondary'"
+                  size="sm"
+                  (clicked)="settlePreset.set(tr)"
+                >
+                  Settle
+                </app-button>
+              </div>
+            }
+          </div>
+        }
+      </app-card>
+
+      <!-- Top Categories Mini Card -->
+      <app-card>
+        <app-card-header
+          title="Spending by Category"
+          subtitle="Share of total tracked bills"
+        >
+          <a routerLink="/analytics" class="card-action-link">
+            Analytics →
+          </a>
+        </app-card-header>
+
+        <div style="display: flex; flex-direction: column; gap: 13px">
+          @for (cat of topCategories(); track cat.id) {
+            <div>
+              <div class="cat-row-head">
+                <span style="font-weight: 600">{{ cat.label }}</span>
+                <span class="tabular-nums" style="font-weight: 700">
+                  {{ fmt(cat.amount) }}
+                  <span style="font-weight: 500; color: var(--text-muted)">
+                    ({{ cat.percentage }}%)
+                  </span>
+                </span>
+              </div>
+              <div class="meter-track" style="height: 7px">
+                <div
+                  class="meter-fill"
+                  [style.width.%]="cat.percentage"
+                  [style.background-color]="cat.color"
+                ></div>
+              </div>
+            </div>
+          }
+        </div>
+      </app-card>
+    </div>
+  </div>
+
+  <app-settle-up-modal
+    [isOpen]="settlePreset() !== null"
+    [presetTransfer]="settlePreset()"
+    (closed)="settlePreset.set(null)"
+  />
+
+  <app-create-group-modal
+    [isOpen]="createGroupOpen()"
+    (closed)="createGroupOpen.set(false)"
+    (created)="onGroupCreated($event)"
+  />
+</div>

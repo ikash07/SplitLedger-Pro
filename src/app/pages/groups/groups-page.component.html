@@ -1,0 +1,143 @@
+<div>
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Shared Groups &amp; Trips</h1>
+      <p class="page-subtitle">
+        Manage dedicated ledgers for trips, flatmates, dinners, and group events
+      </p>
+    </div>
+    <app-button
+      variant="primary"
+      [icon]="PlusIcon"
+      (clicked)="createModalOpen.set(true)"
+    >
+      Create New Group
+    </app-button>
+  </div>
+
+  <!-- Dynamic Filter Pills -->
+  <div class="filter-pills">
+    <button
+      type="button"
+      class="filter-pill"
+      [class.filter-pill-active]="typeFilter() === 'ALL'"
+      (click)="typeFilter.set('ALL')"
+    >
+      All Groups ({{ store.groupSummaries().length }})
+    </button>
+    @for (gt of groupTypes; track gt.id) {
+      <button
+        type="button"
+        class="filter-pill"
+        [class.filter-pill-active]="typeFilter() === gt.id"
+        (click)="typeFilter.set(gt.id)"
+      >
+        {{ gt.label }} ({{ countForType(gt.id) }})
+      </button>
+    }
+  </div>
+
+  @if (visibleGroups().length === 0) {
+    <app-empty-state
+      [icon]="UsersIcon"
+      title="No groups match this filter"
+      description="Create a new shared group or switch back to view all groups."
+    >
+      <app-button
+        variant="primary"
+        size="sm"
+        [icon]="PlusIcon"
+        (clicked)="createModalOpen.set(true)"
+      >
+        Create Group
+      </app-button>
+    </app-empty-state>
+  } @else {
+    <div class="groups-grid">
+      @for (group of visibleGroups(); track group.id) {
+        <div class="group-card">
+          <div>
+            <div class="card-badges-row">
+              <app-badge tone="brand">{{ group.type }}</app-badge>
+              <app-badge
+                [tone]="
+                  group.activeUserNet > 0.01
+                    ? 'positive'
+                    : group.activeUserNet < -0.01
+                      ? 'negative'
+                      : 'neutral'
+                "
+              >
+                @if (group.activeUserNet > 0.01) {
+                  Owed {{ fmt(group.activeUserNet) }}
+                } @else if (group.activeUserNet < -0.01) {
+                  You owe {{ fmtAbs(group.activeUserNet) }}
+                } @else {
+                  All settled
+                }
+              </app-badge>
+            </div>
+
+            <a [routerLink]="['/groups', group.id]">
+              <h3 style="font-size: 1.1rem; font-weight: 700">
+                {{ group.name }}
+              </h3>
+            </a>
+
+            @if (group.description) {
+              <p class="group-desc">{{ group.description }}</p>
+            }
+
+            <div class="stats-box">
+              <div>
+                <div class="stat-label">Total Spend</div>
+                <div class="tabular-nums stat-val">
+                  {{ fmt(group.totalSpend) }}
+                </div>
+              </div>
+              <div>
+                <div class="stat-label">Activity</div>
+                <div class="tabular-nums stat-val">
+                  {{ group.expenseCount }} expenses
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-footer-row">
+            <div style="display: flex; align-items: center; gap: 8px">
+              <app-avatar-stack [members]="group.members" size="xs" [max]="4" />
+              <span style="font-size: 0.75rem; color: var(--text-muted)">
+                Since {{ fmtDate(group.createdAt) }}
+              </span>
+            </div>
+
+            <div style="display: flex; gap: 6px">
+              <app-button
+                variant="ghost"
+                size="sm"
+                [icon]="PlusIcon"
+                (clicked)="store.openExpenseModal({ defaultGroupId: group.id })"
+              >
+                Bill
+              </app-button>
+              <app-button
+                variant="secondary"
+                size="sm"
+                (clicked)="openGroup(group.id)"
+              >
+                Open <lucide-icon [img]="ArrowRightIcon" [size]="14" />
+              </app-button>
+            </div>
+          </div>
+        </div>
+      }
+    </div>
+  }
+
+  <app-create-group-modal
+    [isOpen]="createModalOpen()"
+    (closed)="createModalOpen.set(false)"
+    (created)="onGroupCreated($event)"
+  />
+</div>

@@ -1,0 +1,405 @@
+<app-modal
+  [isOpen]="store.expenseModalState().isOpen"
+  size="lg"
+  [title]="
+    store.expenseModalState().editingExpense
+      ? 'Edit Shared Expense'
+      : 'Add Shared Expense'
+  "
+  subtitle="Record a group payment and split shares equally, by exact amount, or by percentage"
+  (closed)="store.closeExpenseModal()"
+>
+  <form
+    (ngSubmit)="handleSubmit()"
+    style="display: flex; flex-direction: column; gap: 16px"
+  >
+    @if (errorMsg()) {
+      <div class="error-alert">
+        <lucide-icon [img]="AlertCircleIcon" [size]="16" />
+        <span>{{ errorMsg() }}</span>
+      </div>
+    }
+
+    <div class="grid-2" style="gap: 12px">
+      <div class="form-field">
+        <label class="form-label" for="exp-group">Group / Trip</label>
+        <select
+          id="exp-group"
+          class="form-select"
+          [ngModel]="groupId()"
+          (ngModelChange)="onGroupChange($event)"
+          name="groupId"
+        >
+          @for (grp of store.groups(); track grp.id) {
+            <option [value]="grp.id">{{ grp.name }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="form-field">
+        <label class="form-label" for="exp-category">Category</label>
+        <select
+          id="exp-category"
+          class="form-select"
+          [ngModel]="category()"
+          (ngModelChange)="category.set($event)"
+          name="category"
+        >
+          @for (cat of categories; track cat.id) {
+            <option [value]="cat.id">{{ cat.label }}</option>
+          }
+        </select>
+      </div>
+    </div>
+
+    <div class="grid-2" style="gap: 12px">
+      <div class="form-field">
+        <label class="form-label" for="exp-title">Description</label>
+        <input
+          id="exp-title"
+          type="text"
+          class="form-input"
+          placeholder="e.g., Hotel booking, Cab to airport, Grocery run"
+          [ngModel]="title()"
+          (ngModelChange)="title.set($event)"
+          name="title"
+        />
+      </div>
+
+      <div class="form-field">
+        <label class="form-label" for="exp-amount">
+          Total Amount ({{ store.currency() }})
+        </label>
+        <input
+          id="exp-amount"
+          type="number"
+          min="0"
+          step="0.01"
+          class="form-input tabular-nums"
+          placeholder="0.00"
+          [ngModel]="amount()"
+          (ngModelChange)="amount.set($event)"
+          name="amount"
+        />
+      </div>
+    </div>
+
+    <div class="grid-2" style="gap: 12px">
+      <div class="form-field">
+        <label class="form-label" for="exp-payer">Paid By</label>
+        <select
+          id="exp-payer"
+          class="form-select"
+          [ngModel]="paidBy()"
+          (ngModelChange)="paidBy.set($event)"
+          name="paidBy"
+        >
+          @for (member of groupMembers(); track member.id) {
+            <option [value]="member.id">
+              {{ member.name }}
+              {{ member.id === store.activeUserId() ? ' (You)' : '' }}
+            </option>
+          }
+        </select>
+      </div>
+
+      <div class="form-field">
+        <label class="form-label" for="exp-date">Date</label>
+        <input
+          id="exp-date"
+          type="date"
+          class="form-input"
+          [ngModel]="date()"
+          (ngModelChange)="date.set($event)"
+          name="date"
+        />
+      </div>
+    </div>
+
+    <div class="form-field">
+      <div
+        style="
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        "
+      >
+        <span class="form-label">
+          Split Between ({{ selectedIds().length }} of
+          {{ groupMembers().length }} members)
+        </span>
+        <button
+          type="button"
+          (click)="selectAllMembers()"
+          style="
+            border: none;
+            background: none;
+            color: var(--brand-primary);
+            font-size: 0.77rem;
+            font-weight: 600;
+            cursor: pointer;
+          "
+        >
+          Select all
+        </button>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        @for (member of groupMembers(); track member.id) {
+          @let isSelected = selectedIds().includes(member.id);
+          <button
+            type="button"
+            class="participant-pill"
+            [class.selected]="isSelected"
+            (click)="toggleParticipant(member.id)"
+          >
+            <app-avatar
+              [name]="member.name"
+              [color]="member.color"
+              size="xs"
+            />
+            <span>{{ member.name.split(' ')[0] }}</span>
+            @if (isSelected) {
+              <lucide-icon [img]="CheckIcon" [size]="14" />
+            }
+          </button>
+        }
+      </div>
+    </div>
+
+    <div class="form-field">
+      <span class="form-label">Split Method</span>
+      <div class="split-mode-tabs">
+        <button
+          type="button"
+          class="split-mode-tab"
+          [class.active]="splitMode() === 'equal'"
+          (click)="splitMode.set('equal')"
+        >
+          Equal Split
+        </button>
+        <button
+          type="button"
+          class="split-mode-tab"
+          [class.active]="splitMode() === 'exact'"
+          (click)="splitMode.set('exact')"
+        >
+          Exact Amounts
+        </button>
+        <button
+          type="button"
+          class="split-mode-tab"
+          [class.active]="splitMode() === 'percentage'"
+          (click)="splitMode.set('percentage')"
+        >
+          Percentage (%)
+        </button>
+      </div>
+    </div>
+
+    <div
+      style="
+        padding: 14px;
+        border-radius: var(--radius-md);
+        background-color: #f8fafc;
+        border: 1px solid var(--border-subtle);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      "
+    >
+      @if (splitMode() === 'exact') {
+        <div
+          style="
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+          "
+        >
+          <app-badge [tone]="exactMatches() ? 'positive' : 'warning'">
+            Allocated {{ fmt(allocatedAmount()) }} of
+            {{ fmt(numericAmount()) }}
+          </app-badge>
+          <button
+            type="button"
+            (click)="fillEqualIntoExact()"
+            style="
+              border: none;
+              background: none;
+              color: var(--brand-primary);
+              font-size: 0.78rem;
+              font-weight: 600;
+              cursor: pointer;
+            "
+          >
+            Auto-fill equal amounts
+          </button>
+        </div>
+      }
+
+      @if (splitMode() === 'percentage') {
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <div
+            style="
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+            "
+          >
+            <app-badge [tone]="pctMatches() ? 'positive' : 'warning'">
+              Total: {{ allocatedPct() }}% of 100%
+            </app-badge>
+            <button
+              type="button"
+              (click)="fillEvenPercentages()"
+              style="
+                border: none;
+                background: none;
+                color: var(--brand-primary);
+                font-size: 0.78rem;
+                font-weight: 600;
+                cursor: pointer;
+              "
+            >
+              Distribute 100% evenly
+            </button>
+          </div>
+          <div class="meter-track" style="height: 6px">
+            <div
+              class="meter-fill"
+              [style.width.%]="allocatedPct() > 100 ? 100 : allocatedPct()"
+              [style.background-color]="
+                pctMatches() ? 'var(--positive-ink)' : 'var(--warning-ink)'
+              "
+            ></div>
+          </div>
+        </div>
+      }
+
+      @for (memberId of selectedIds(); track memberId) {
+        @let person = memberById(memberId);
+        @let splitObj = splitForMember(memberId);
+        <div
+          style="
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 8px 10px;
+            background-color: #ffffff;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border-subtle);
+          "
+        >
+          <div style="display: flex; align-items: center; gap: 9px">
+            <app-avatar
+              [name]="person?.name || memberId"
+              [color]="person?.color || '#0f766e'"
+              size="sm"
+            />
+            <div>
+              <div style="font-size: 0.86rem; font-weight: 600">
+                {{ person?.name }}
+              </div>
+              <div
+                class="tabular-nums"
+                style="font-size: 0.74rem; color: var(--text-muted)"
+              >
+                Share: {{ fmt(splitObj?.amount || 0) }} ({{
+                  splitObj?.percentage || 0
+                }}%)
+              </div>
+            </div>
+          </div>
+
+          @if (splitMode() === 'equal') {
+            <span
+              class="tabular-nums"
+              style="
+                font-weight: 700;
+                font-size: 0.9rem;
+                color: var(--text-primary);
+              "
+            >
+              {{ fmt(splitObj?.amount || 0) }}
+            </span>
+          }
+
+          @if (splitMode() === 'exact') {
+            <div style="width: 135px">
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                class="form-input tabular-nums"
+                placeholder="0.00"
+                [ngModel]="exactMap()[memberId] || ''"
+                (ngModelChange)="updateExact(memberId, $event)"
+                [name]="'exact-' + memberId"
+              />
+            </div>
+          }
+
+          @if (splitMode() === 'percentage') {
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                width: 120px;
+              "
+            >
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.1"
+                class="form-input tabular-nums"
+                placeholder="0"
+                [ngModel]="pctMap()[memberId] || ''"
+                (ngModelChange)="updatePct(memberId, $event)"
+                [name]="'pct-' + memberId"
+              />
+              <span
+                style="
+                  font-size: 0.82rem;
+                  font-weight: 600;
+                  color: var(--text-secondary);
+                "
+              >
+                %
+              </span>
+            </div>
+          }
+        </div>
+      }
+    </div>
+
+    <div class="form-field">
+      <label class="form-label" for="exp-notes">Notes (Optional)</label>
+      <input
+        id="exp-notes"
+        type="text"
+        class="form-input"
+        placeholder="Receipt details, room allocation, or payment reference"
+        [ngModel]="notes()"
+        (ngModelChange)="notes.set($event)"
+        name="notes"
+      />
+    </div>
+  </form>
+
+  <div modal-footer style="display: flex; gap: 10px">
+    <app-button variant="secondary" (clicked)="store.closeExpenseModal()">
+      Cancel
+    </app-button>
+    <app-button variant="primary" (clicked)="handleSubmit()">
+      {{
+        store.expenseModalState().editingExpense
+          ? 'Save Changes'
+          : 'Save Expense'
+      }}
+    </app-button>
+  </div>
+</app-modal>

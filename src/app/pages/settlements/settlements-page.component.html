@@ -1,0 +1,325 @@
+<div>
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Smart Settle-Up Center</h1>
+      <p class="page-subtitle">
+        Minimum-cash-flow debt simplification reduces circular IOUs into optimal
+        repayments
+      </p>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 10px">
+      <select
+        aria-label="Filter settlement scope"
+        class="form-select"
+        style="width: auto; min-width: 210px"
+        [ngModel]="scopeGroupId()"
+        (ngModelChange)="scopeGroupId.set($event)"
+        name="scopeGroup"
+      >
+        <option value="ALL">All Groups Combined</option>
+        @for (g of store.groups(); track g.id) {
+          <option [value]="g.id">{{ g.name }}</option>
+        }
+      </select>
+
+      <app-button
+        variant="primary"
+        [icon]="PlusIcon"
+        (clicked)="openCustomSettlement()"
+      >
+        Record Payment
+      </app-button>
+    </div>
+  </div>
+
+  <!-- Debt Simplification Metrics -->
+  <div class="grid-4" style="margin-bottom: 22px">
+    <app-stat-card
+      label="Raw Split IOUs"
+      [value]="'' + activeScope().rawEdges"
+      subtext="Individual expense obligations"
+      [icon]="ArrowLeftRightIcon"
+      tone="neutral"
+    />
+    <app-stat-card
+      label="Optimized Transfers"
+      [value]="'' + activeScope().transfers.length"
+      subtext="Minimum payments needed"
+      [icon]="SparklesIcon"
+      tone="brand"
+    />
+    <app-stat-card
+      label="Payments Eliminated"
+      [value]="'' + savedEdges()"
+      subtext="Redundant transfers saved"
+      [icon]="CheckCircle2Icon"
+      tone="positive"
+    />
+    <app-stat-card
+      label="Recorded Settlements"
+      [value]="'' + activeScope().history.length"
+      subtext="Verified repayments logged"
+      [icon]="HistoryIcon"
+      tone="neutral"
+    />
+  </div>
+
+  <div class="grid-2" style="align-items: start">
+    <!-- Left Column: Recommended Transfers + History -->
+    <div style="display: flex; flex-direction: column; gap: 20px">
+      <app-card>
+        <app-card-header
+          title="Recommended Repayments"
+          subtitle="Click Settle Now once a payment is completed via UPI, bank, or cash"
+        />
+
+        @if (activeScope().transfers.length === 0) {
+          <app-empty-state
+            [icon]="CheckCircle2Icon"
+            title="Zero pending repayments!"
+            description="Every member's net balance is completely settled."
+          />
+        } @else {
+          <div style="display: flex; flex-direction: column; gap: 12px">
+            @for (tr of activeScope().transfers; track tr.id) {
+              @let dir = transferDirection(tr);
+              @let involves =
+                tr.fromId === store.activeUserId() ||
+                tr.toId === store.activeUserId();
+              <div
+                class="settlement-ticket"
+                [class.involves-active]="involves"
+                [class.incoming]="dir === 'incoming'"
+                [class.outgoing]="dir === 'outgoing'"
+              >
+                <div style="display: flex; align-items: center; gap: 11px">
+                  <app-avatar
+                    [name]="tr.fromMember.name"
+                    [color]="tr.fromMember.color"
+                    size="md"
+                  />
+                  <div>
+                    <div style="font-size: 0.9rem">
+                      <strong>
+                        {{
+                          tr.fromId === store.activeUserId()
+                            ? 'You'
+                            : tr.fromMember.name
+                        }}
+                      </strong>
+                      <span style="color: var(--text-secondary)"> pay </span>
+                      <strong>
+                        {{
+                          tr.toId === store.activeUserId()
+                            ? 'You'
+                            : tr.toMember.name
+                        }}
+                      </strong>
+                    </div>
+                    <div style="font-size: 0.76rem; color: var(--text-muted)">
+                      Recipient UPI: {{ tr.toMember.handle }}
+                    </div>
+                  </div>
+                </div>
+
+                <div style="display: flex; align-items: center; gap: 12px">
+                  <span
+                    class="tabular-nums"
+                    style="font-size: 1.08rem; font-weight: 700"
+                    [style.color]="
+                      dir === 'incoming'
+                        ? 'var(--positive-ink)'
+                        : dir === 'outgoing'
+                          ? 'var(--negative-ink)'
+                          : 'var(--text-primary)'
+                    "
+                  >
+                    {{ fmt(tr.amount) }}
+                  </span>
+                  <app-button
+                    variant="primary"
+                    size="sm"
+                    (clicked)="openPresetSettlement(tr)"
+                  >
+                    Settle Now
+                  </app-button>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </app-card>
+
+      <!-- Completed Settlements History -->
+      <app-card>
+        <app-card-header
+          title="Completed Settlement History"
+          subtitle="Verified direct payments recorded between members"
+        />
+
+        @if (activeScope().history.length === 0) {
+          <p
+            style="
+              font-size: 0.85rem;
+              color: var(--text-muted);
+              padding: 8px 0;
+            "
+          >
+            No completed settlement payments recorded for this scope yet.
+          </p>
+        } @else {
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            @for (stl of activeScope().history; track stl.id) {
+              @let payer = memberMap().get(stl.fromMemberId);
+              @let receiver = memberMap().get(stl.toMemberId);
+              @let grp = groupMap().get(stl.groupId);
+              <div
+                style="
+                  display: flex;
+                  flex-wrap: wrap;
+                  align-items: center;
+                  justify-content: space-between;
+                  gap: 10px;
+                  padding: 12px 14px;
+                  border-radius: var(--radius-sm);
+                  border: 1px solid var(--border-subtle);
+                  background-color: #f8fafc;
+                "
+              >
+                <div>
+                  <div style="font-size: 0.86rem; font-weight: 600">
+                    {{ payer?.name || stl.fromMemberId }} paid
+                    {{ receiver?.name || stl.toMemberId }}
+                  </div>
+                  <div
+                    style="
+                      font-size: 0.75rem;
+                      color: var(--text-muted);
+                      margin-top: 2px;
+                    "
+                  >
+                    {{ fmtDate(stl.date) }} • {{ stl.method }}
+                    @if (grp) {
+                      • {{ grp.name }}
+                    }
+                    @if (stl.note) {
+                      • "{{ stl.note }}"
+                    }
+                  </div>
+                </div>
+
+                <div style="display: flex; align-items: center; gap: 10px">
+                  <app-badge tone="positive">{{ fmt(stl.amount) }}</app-badge>
+                  <button
+                    type="button"
+                    (click)="store.deleteSettlement(stl.id)"
+                    title="Delete settlement record"
+                    style="
+                      border: none;
+                      background: transparent;
+                      color: var(--text-muted);
+                      cursor: pointer;
+                      padding: 4px;
+                      display: inline-flex;
+                    "
+                  >
+                    <lucide-icon [img]="Trash2Icon" [size]="15" />
+                  </button>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </app-card>
+    </div>
+
+    <!-- Right Column: Member Net Ledger -->
+    <app-card>
+      <app-card-header
+        title="Net Member Positions"
+        subtitle="Creditors (+ green) receive money; Debtors (− rose) send money"
+      />
+
+      <div style="display: flex; flex-direction: column; gap: 14px">
+        @for (entry of sortedLedger(); track entry.memberId) {
+          @let isPos = entry.netBalance > 0.01;
+          @let isNeg = entry.netBalance < -0.01;
+          <div
+            style="
+              padding: 12px 14px;
+              border-radius: var(--radius-sm);
+              border: 1px solid var(--border-subtle);
+              display: flex;
+              flex-direction: column;
+              gap: 8px;
+            "
+          >
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+              "
+            >
+              <div style="display: flex; align-items: center; gap: 10px">
+                <app-avatar
+                  [name]="entry.member.name"
+                  [color]="entry.member.color"
+                  size="sm"
+                />
+                <div>
+                  <div style="font-size: 0.88rem; font-weight: 700">
+                    {{ entry.member.name }}
+                    {{ entry.memberId === store.activeUserId() ? ' (You)' : '' }}
+                  </div>
+                  <div
+                    class="tabular-nums"
+                    style="font-size: 0.75rem; color: var(--text-muted)"
+                  >
+                    Paid {{ fmt(entry.totalPaid) }} • Share
+                    {{ fmt(entry.totalShare) }}
+                  </div>
+                </div>
+              </div>
+
+              <app-badge
+                [tone]="isPos ? 'positive' : isNeg ? 'negative' : 'neutral'"
+              >
+                @if (isPos) {
+                  +{{ fmt(entry.netBalance) }}
+                } @else if (isNeg) {
+                  {{ fmt(entry.netBalance) }}
+                } @else {
+                  0
+                }
+              </app-badge>
+            </div>
+
+            <div class="meter-track" style="height: 6px">
+              <div
+                class="meter-fill"
+                [style.width.%]="barPct(entry.netBalance)"
+                [style.background-color]="
+                  isPos
+                    ? 'var(--positive-ink)'
+                    : isNeg
+                      ? 'var(--negative-ink)'
+                      : '#cbd5e1'
+                "
+              ></div>
+            </div>
+          </div>
+        }
+      </div>
+    </app-card>
+  </div>
+
+  <app-settle-up-modal
+    [isOpen]="modalOpen()"
+    [presetTransfer]="presetTransfer()"
+    [defaultGroupId]="scopeGroupId() !== 'ALL' ? scopeGroupId() : ''"
+    (closed)="modalOpen.set(false)"
+  />
+</div>

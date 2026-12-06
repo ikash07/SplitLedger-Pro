@@ -1,0 +1,139 @@
+<div class="shell">
+  <!-- Permanently Docked Sidebar Navigation -->
+  <aside class="sidebar">
+    <div class="brand-row">
+      <a routerLink="/" class="brand-link">
+        <span class="logo-mark">
+          <lucide-icon [img]="SplitIcon" [size]="19" [strokeWidth]="2.4" />
+        </span>
+        <div>
+          <span class="brand-title">SplitLedger</span>
+          <span class="brand-tag">Shared Expense Tracker</span>
+        </div>
+      </a>
+    </div>
+
+    <div class="nav-scroll">
+      <div>
+        <div class="nav-section-label">Workspace</div>
+        <nav class="nav-list" aria-label="Main navigation">
+          @for (route of navRoutes(); track route.to) {
+            <a
+              [routerLink]="route.to"
+              routerLinkActive="nav-item-active"
+              [routerLinkActiveOptions]="{ exact: route.exact }"
+              class="nav-item"
+            >
+              <span class="nav-item-left">
+                <lucide-icon [img]="route.icon" [size]="18" [strokeWidth]="2" />
+                <span>{{ route.label }}</span>
+              </span>
+              @if (route.badge !== null) {
+                <span class="nav-badge tabular-nums">{{ route.badge }}</span>
+              }
+            </a>
+          }
+        </nav>
+      </div>
+
+      <div>
+        <div class="nav-section-label">Quick Groups</div>
+        <div class="nav-list">
+          @for (grp of store.groupSummaries(); track grp.id) {
+            <a
+              [routerLink]="['/groups', grp.id]"
+              routerLinkActive="nav-item-active"
+              class="group-shortcut"
+            >
+              <span class="group-shortcut-name">{{ grp.name }}</span>
+              <span
+                class="status-dot"
+                [style.background-color]="dotColor(grp.activeUserNet)"
+                [title]="dotTitle(grp.activeUserNet)"
+              ></span>
+            </a>
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar-footer">
+      <app-button
+        variant="ghost"
+        size="sm"
+        [icon]="RotateCcwIcon"
+        [fullWidth]="true"
+        (clicked)="store.resetDemoData()"
+      >
+        Reset Demo Dataset
+      </app-button>
+    </div>
+  </aside>
+
+  <!-- Main Content Column -->
+  <div class="main-wrapper">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="perspective-box" title="Switch active member view">
+          <app-avatar
+            [name]="store.activeUser()?.name || 'User'"
+            [color]="store.activeUser()?.color || '#0f766e'"
+            size="xs"
+          />
+          <span class="perspective-label">Viewing as:</span>
+          <select
+            aria-label="Viewing as member"
+            class="perspective-select"
+            [value]="store.activeUserId()"
+            (change)="onUserChange($event)"
+          >
+            @for (m of store.members(); track m.id) {
+              <option [value]="m.id">{{ m.name }}</option>
+            }
+          </select>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <select
+          aria-label="Select currency"
+          class="currency-select"
+          [value]="store.currency()"
+          (change)="onCurrencyChange($event)"
+        >
+          @for (cur of currencies; track cur.code) {
+            <option [value]="cur.code">{{ cur.label }}</option>
+          }
+        </select>
+
+        <app-button
+          variant="primary"
+          size="md"
+          [icon]="PlusIcon"
+          (clicked)="store.openExpenseModal()"
+        >
+          <span class="add-btn-text">Add Expense</span>
+        </app-button>
+      </div>
+    </header>
+
+    <main class="content-container">
+      <ng-content />
+    </main>
+  </div>
+
+  <!-- Global Add/Edit Expense Modal -->
+  <app-add-expense-modal />
+
+  <!-- Global Toast Notification -->
+  @if (store.toast(); as toast) {
+    <div
+      class="toast-floating-banner"
+      [class.neutral]="toast.tone === 'neutral'"
+      role="status"
+    >
+      <lucide-icon [img]="CheckCircle2Icon" [size]="16" />
+      <span>{{ toast.message }}</span>
+    </div>
+  }
+</div>

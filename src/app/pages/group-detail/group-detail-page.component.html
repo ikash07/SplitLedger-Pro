@@ -1,0 +1,410 @@
+@if (!group()) {
+  <app-empty-state
+    [icon]="UsersIcon"
+    title="Group not found"
+    description="The group you requested does not exist or was removed."
+  >
+    <app-button
+      variant="primary"
+      [icon]="ArrowLeftIcon"
+      (clicked)="backToGroups()"
+    >
+      Back to Groups
+    </app-button>
+  </app-empty-state>
+} @else {
+  @let grp = group()!;
+  <div>
+    <!-- Breadcrumb Navigation -->
+    <div class="breadcrumb">
+      <a routerLink="/groups" class="breadcrumb-link">Shared Groups</a>
+      <lucide-icon [img]="ChevronRightIcon" [size]="14" />
+      <span>{{ grp.name }}</span>
+    </div>
+
+    <!-- Group Header -->
+    <div class="page-header">
+      <div>
+        <div style="display: flex; align-items: center; gap: 10px">
+          <h1 class="page-title">{{ grp.name }}</h1>
+          <app-badge tone="brand">{{ grp.type }}</app-badge>
+        </div>
+        <p class="page-subtitle">
+          {{ grp.description || 'Shared expense group' }} • Created
+          {{ fmtDate(grp.createdAt) }}
+        </p>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 10px">
+        <app-button
+          variant="secondary"
+          [icon]="UserPlusIcon"
+          (clicked)="addMemberOpen.set(true)"
+        >
+          Add Member
+        </app-button>
+        <app-button
+          variant="primary"
+          [icon]="PlusIcon"
+          (clicked)="store.openExpenseModal({ defaultGroupId: grp.id })"
+        >
+          Add Group Expense
+        </app-button>
+      </div>
+    </div>
+
+    <!-- Group KPI Strip -->
+    <div class="grid-4" style="margin-bottom: 22px">
+      <app-stat-card
+        label="Total Group Spend"
+        [value]="fmt(grp.totalSpend)"
+        [subtext]="grp.expenseCount + ' shared bills'"
+        [icon]="WalletIcon"
+        tone="brand"
+      />
+      <app-stat-card
+        label="Members"
+        [value]="'' + grp.members.length"
+        [subtext]="memberFirstNames()"
+        [icon]="UsersIcon"
+        tone="neutral"
+      />
+      <app-stat-card
+        label="Your Group Net"
+        [value]="(grp.activeUserNet > 0.01 ? '+' : '') + fmt(grp.activeUserNet)"
+        [subtext]="
+          grp.activeUserNet > 0.01
+            ? 'Group owes you'
+            : grp.activeUserNet < -0.01
+              ? 'You owe in this group'
+              : 'Settled in this group'
+        "
+        [icon]="ReceiptIcon"
+        [tone]="
+          grp.activeUserNet > 0.01
+            ? 'positive'
+            : grp.activeUserNet < -0.01
+              ? 'negative'
+              : 'neutral'
+        "
+      />
+      <app-stat-card
+        label="Settle-Up Transfers"
+        [value]="'' + grp.transfers.length"
+        [subtext]="
+          grp.allSettled ? 'All balances zeroed' : 'Simplified repayments left'
+        "
+        [icon]="CheckCircle2Icon"
+        [tone]="grp.allSettled ? 'positive' : 'neutral'"
+      />
+    </div>
+
+    <!-- Section Tabs -->
+    <div class="tab-bar">
+      <button
+        type="button"
+        class="tab-btn"
+        [class.tab-btn-active]="activeTab() === 'expenses'"
+        (click)="activeTab.set('expenses')"
+      >
+        Group Expenses ({{ grp.expenseCount }})
+      </button>
+      <button
+        type="button"
+        class="tab-btn"
+        [class.tab-btn-active]="activeTab() === 'balances'"
+        (click)="activeTab.set('balances')"
+      >
+        Member Balances ({{ grp.members.length }})
+      </button>
+      <button
+        type="button"
+        class="tab-btn"
+        [class.tab-btn-active]="activeTab() === 'settle'"
+        (click)="activeTab.set('settle')"
+      >
+        Settle Up ({{ grp.transfers.length }})
+      </button>
+    </div>
+
+    <!-- Tab 1: Group Expenses -->
+    @if (activeTab() === 'expenses') {
+      <app-card>
+        <app-card-header
+          title="Group Expense Ledger"
+          subtitle="Every shared bill recorded inside this group"
+        >
+          <app-button
+            variant="outline"
+            size="sm"
+            [icon]="PlusIcon"
+            (clicked)="store.openExpenseModal({ defaultGroupId: grp.id })"
+          >
+            New Bill
+          </app-button>
+        </app-card-header>
+
+        @if (sortedGroupExpenses().length === 0) {
+          <app-empty-state
+            [icon]="ReceiptIcon"
+            title="No expenses in this group yet"
+            description="Log your first shared expense to compute member shares."
+          >
+            <app-button
+              variant="primary"
+              size="sm"
+              [icon]="PlusIcon"
+              (clicked)="store.openExpenseModal({ defaultGroupId: grp.id })"
+            >
+              Add Expense
+            </app-button>
+          </app-empty-state>
+        } @else {
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            @for (exp of sortedGroupExpenses(); track exp.id) {
+              <app-expense-item
+                [expense]="exp"
+                [members]="store.members()"
+                [group]="grp"
+                [activeUserId]="store.activeUserId()"
+                [currency]="store.currency()"
+                [showGroupLink]="false"
+                (editExpense)="store.openExpenseModal({ editingExpense: $event })"
+                (deleteExpense)="store.deleteExpense($event)"
+              />
+            }
+          </div>
+        }
+      </app-card>
+    }
+
+    <!-- Tab 2: Member Balances -->
+    @if (activeTab() === 'balances') {
+      <app-card>
+        <app-card-header
+          title="Member Paid vs. Share Breakdown"
+          subtitle="Net balance = Total Paid − Fair Share + Settlements"
+        />
+        <div class="member-balance-list">
+          @for (entry of grp.ledger; track entry.memberId) {
+            @let isPos = entry.netBalance > 0.01;
+            @let isNeg = entry.netBalance < -0.01;
+            <div class="member-balance-row">
+              <div
+                style="
+                  display: flex;
+                  align-items: center;
+                  gap: 12px;
+                  min-width: 210px;
+                "
+              >
+                <app-avatar
+                  [name]="entry.member.name"
+                  [color]="entry.member.color"
+                  size="md"
+                />
+                <div>
+                  <div style="font-weight: 700; font-size: 0.94rem">
+                    {{ entry.member.name }}
+                    {{ entry.memberId === store.activeUserId() ? ' (You)' : '' }}
+                  </div>
+                  <div
+                    class="tabular-nums"
+                    style="font-size: 0.77rem; color: var(--text-secondary)"
+                  >
+                    Paid {{ fmt(entry.totalPaid) }} • Share
+                    {{ fmt(entry.totalShare) }}
+                  </div>
+                </div>
+              </div>
+
+              <div style="flex: 1; min-width: 160px; max-width: 300px">
+                <div class="meter-track" style="height: 8px">
+                  <div
+                    class="meter-fill"
+                    [style.width.%]="barPct(entry.netBalance)"
+                    [style.background-color]="
+                      isPos
+                        ? 'var(--positive-ink)'
+                        : isNeg
+                          ? 'var(--negative-ink)'
+                          : '#94a3b8'
+                    "
+                  ></div>
+                </div>
+              </div>
+
+              <div style="text-align: right; min-width: 130px">
+                <app-badge
+                  [tone]="isPos ? 'positive' : isNeg ? 'negative' : 'neutral'"
+                >
+                  @if (isPos) {
+                    Gets back {{ fmt(entry.netBalance) }}
+                  } @else if (isNeg) {
+                    Owes {{ fmtAbs(entry.netBalance) }}
+                  } @else {
+                    Settled (0)
+                  }
+                </app-badge>
+              </div>
+            </div>
+          }
+        </div>
+      </app-card>
+    }
+
+    <!-- Tab 3: Group Settle Up -->
+    @if (activeTab() === 'settle') {
+      <app-card>
+        <app-card-header
+          title="Simplified Group Repayments"
+          subtitle="Optimized minimum transfers to settle everyone in this group"
+        />
+
+        @if (grp.transfers.length === 0) {
+          <app-empty-state
+            [icon]="CheckCircle2Icon"
+            title="All members are settled up!"
+            description="No outstanding balances remain in this group."
+          />
+        } @else {
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            @for (tr of grp.transfers; track tr.id) {
+              @let dir = transferDirection(tr);
+              @let involves =
+                tr.fromId === store.activeUserId() ||
+                tr.toId === store.activeUserId();
+              <div
+                class="settlement-ticket"
+                [class.involves-active]="involves"
+                [class.incoming]="dir === 'incoming'"
+                [class.outgoing]="dir === 'outgoing'"
+              >
+                <div style="display: flex; align-items: center; gap: 10px">
+                  <app-avatar
+                    [name]="tr.fromMember.name"
+                    [color]="tr.fromMember.color"
+                    size="sm"
+                  />
+                  <div style="font-size: 0.88rem">
+                    <strong>{{ tr.fromMember.name }}</strong> pays
+                    <strong>{{ tr.toMember.name }}</strong>
+                    <div style="font-size: 0.75rem; color: var(--text-muted)">
+                      UPI Handle: {{ tr.toMember.handle || 'Direct transfer' }}
+                    </div>
+                  </div>
+                </div>
+
+                <div style="display: flex; align-items: center; gap: 14px">
+                  <span
+                    class="tabular-nums"
+                    style="font-size: 1.05rem; font-weight: 700"
+                  >
+                    {{ fmt(tr.amount) }}
+                  </span>
+                  <app-button
+                    variant="primary"
+                    size="sm"
+                    (clicked)="
+                      settlePreset.set({
+                        id: tr.id,
+                        fromId: tr.fromId,
+                        fromMember: tr.fromMember,
+                        toId: tr.toId,
+                        toMember: tr.toMember,
+                        amount: tr.amount,
+                        groupId: grp.id
+                      })
+                    "
+                  >
+                    Record Paid
+                  </app-button>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </app-card>
+    }
+
+    <!-- Add Member to Group Modal -->
+    <app-modal
+      [isOpen]="addMemberOpen()"
+      size="sm"
+      [title]="'Add Member to ' + grp.name"
+      subtitle="Select an existing contact or create a new participant"
+      (closed)="addMemberOpen.set(false)"
+    >
+      <form
+        (ngSubmit)="handleAddMemberSubmit()"
+        style="display: flex; flex-direction: column; gap: 14px"
+      >
+        @if (nonGroupMembers().length > 0) {
+          <div class="form-field">
+            <label class="form-label" for="existing-member">
+              Pick Existing Person
+            </label>
+            <select
+              id="existing-member"
+              class="form-select"
+              [ngModel]="selectedExistingId()"
+              (ngModelChange)="onPickExisting($event)"
+              name="existingMember"
+            >
+              <option value="">-- Or create a new member below --</option>
+              @for (m of nonGroupMembers(); track m.id) {
+                <option [value]="m.id">{{ m.name }} ({{ m.handle }})</option>
+              }
+            </select>
+          </div>
+        }
+
+        <div class="form-field">
+          <label class="form-label" for="new-member-name">
+            New Member Full Name
+          </label>
+          <input
+            id="new-member-name"
+            type="text"
+            class="form-input"
+            placeholder="e.g., Ananya Bose"
+            [ngModel]="newMemberName()"
+            (ngModelChange)="onTypeNewName($event)"
+            name="newMemberName"
+          />
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="new-member-handle">
+            Payment / UPI Handle (Optional)
+          </label>
+          <input
+            id="new-member-handle"
+            type="text"
+            class="form-input"
+            placeholder="e.g., ananya@okaxis"
+            [ngModel]="newMemberHandle()"
+            (ngModelChange)="newMemberHandle.set($event)"
+            name="newMemberHandle"
+          />
+        </div>
+      </form>
+
+      <div modal-footer style="display: flex; gap: 10px">
+        <app-button variant="secondary" (clicked)="addMemberOpen.set(false)">
+          Cancel
+        </app-button>
+        <app-button variant="primary" (clicked)="handleAddMemberSubmit()">
+          Add to Group
+        </app-button>
+      </div>
+    </app-modal>
+
+    <app-settle-up-modal
+      [isOpen]="settlePreset() !== null"
+      [presetTransfer]="settlePreset()"
+      [defaultGroupId]="grp.id"
+      (closed)="settlePreset.set(null)"
+    />
+  </div>
+}

@@ -1,0 +1,243 @@
+<div>
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Expenses Ledger</h1>
+      <p class="page-subtitle">
+        Search, filter, sort, edit, or export itemized shared bills across all
+        groups
+      </p>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 10px">
+      <app-button
+        variant="secondary"
+        [icon]="DownloadIcon"
+        [disabled]="filteredExpenses().length === 0"
+        (clicked)="exportCsv()"
+      >
+        Export CSV
+      </app-button>
+      <app-button
+        variant="primary"
+        [icon]="PlusIcon"
+        (clicked)="
+          store.openExpenseModal({
+            defaultGroupId: groupId() !== 'ALL' ? groupId() : ''
+          })
+        "
+      >
+        Add Expense
+      </app-button>
+    </div>
+  </div>
+
+  <!-- Multi-Criteria Filter & Sort Bar -->
+  <div style="margin-bottom: 20px">
+    <app-card padding="md">
+      <div
+        style="
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+          gap: 12px;
+          align-items: end;
+        "
+      >
+        <div class="form-field" style="grid-column: span 2">
+          <label class="form-label" for="ledger-search">
+            Search Description or Notes
+          </label>
+          <div style="position: relative">
+            <lucide-icon
+              [img]="SearchIcon"
+              [size]="16"
+              style="
+                position: absolute;
+                left: 11px;
+                top: 50%;
+                transform: translateY(-50%);
+                color: var(--text-muted);
+              "
+            />
+            <input
+              id="ledger-search"
+              type="text"
+              class="form-input"
+              style="padding-left: 34px"
+              placeholder="Search e.g. Homestay, Rent, Cab, Dinner..."
+              [ngModel]="query()"
+              (ngModelChange)="query.set($event)"
+              name="ledgerSearch"
+            />
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="filter-group">Group</label>
+          <select
+            id="filter-group"
+            class="form-select"
+            [ngModel]="groupId()"
+            (ngModelChange)="updateParam('group', $event)"
+            name="filterGroup"
+          >
+            <option value="ALL">All Groups</option>
+            @for (grp of store.groups(); track grp.id) {
+              <option [value]="grp.id">{{ grp.name }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="filter-category">Category</label>
+          <select
+            id="filter-category"
+            class="form-select"
+            [ngModel]="category()"
+            (ngModelChange)="updateParam('category', $event)"
+            name="filterCategory"
+          >
+            <option value="ALL">All Categories</option>
+            @for (cat of categories; track cat.id) {
+              <option [value]="cat.id">{{ cat.label }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="filter-payer">Paid By</label>
+          <select
+            id="filter-payer"
+            class="form-select"
+            [ngModel]="paidBy()"
+            (ngModelChange)="updateParam('payer', $event)"
+            name="filterPayer"
+          >
+            <option value="ALL">Anyone</option>
+            @for (m of store.members(); track m.id) {
+              <option [value]="m.id">{{ m.name }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="filter-mode">Split Mode</label>
+          <select
+            id="filter-mode"
+            class="form-select"
+            [ngModel]="splitMode()"
+            (ngModelChange)="updateParam('mode', $event)"
+            name="filterMode"
+          >
+            <option value="ALL">All Modes</option>
+            <option value="equal">Equal Split</option>
+            <option value="exact">Exact Amounts</option>
+            <option value="percentage">Percentage %</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="filter-sort">Sort Order</label>
+          <select
+            id="filter-sort"
+            class="form-select"
+            [ngModel]="sortBy()"
+            (ngModelChange)="updateParam('sort', $event)"
+            name="filterSort"
+          >
+            <option value="date-desc">Newest First</option>
+            <option value="date-asc">Oldest First</option>
+            <option value="amount-desc">Highest Amount</option>
+            <option value="amount-asc">Lowest Amount</option>
+            <option value="title-asc">Title (A → Z)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Summary & Active Filter Strip -->
+      <div
+        style="
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          margin-top: 14px;
+          padding-top: 12px;
+          border-top: 1px solid var(--border-subtle);
+        "
+      >
+        <div
+          style="
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            font-size: 0.84rem;
+            color: var(--text-secondary);
+          "
+        >
+          <span>
+            Showing <strong>{{ filteredExpenses().length }}</strong> of
+            {{ store.expenses().length }} expenses
+          </span>
+          <app-badge tone="brand">
+            Filtered Sum: {{ fmt(filteredTotal()) }}
+          </app-badge>
+        </div>
+
+        @if (hasActiveFilters()) {
+          <app-button
+            variant="ghost"
+            size="sm"
+            [icon]="FilterXIcon"
+            (clicked)="handleClearFilters()"
+          >
+            Reset Filters
+          </app-button>
+        }
+      </div>
+    </app-card>
+  </div>
+
+  <!-- Filtered Ledger Items -->
+  @if (filteredExpenses().length === 0) {
+    <app-empty-state
+      [icon]="ReceiptIcon"
+      title="No matching expenses found"
+      description="Try broadening your search criteria or clearing active filters."
+    >
+      @if (hasActiveFilters()) {
+        <app-button
+          variant="secondary"
+          size="sm"
+          (clicked)="handleClearFilters()"
+        >
+          Clear All Filters
+        </app-button>
+      } @else {
+        <app-button
+          variant="primary"
+          size="sm"
+          [icon]="PlusIcon"
+          (clicked)="store.openExpenseModal()"
+        >
+          Add Expense
+        </app-button>
+      }
+    </app-empty-state>
+  } @else {
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      @for (exp of filteredExpenses(); track exp.id) {
+        <app-expense-item
+          [expense]="exp"
+          [members]="store.members()"
+          [group]="groupMap().get(exp.groupId)"
+          [activeUserId]="store.activeUserId()"
+          [currency]="store.currency()"
+          (editExpense)="store.openExpenseModal({ editingExpense: $event })"
+          (deleteExpense)="store.deleteExpense($event)"
+        />
+      }
+    </div>
+  }
+</div>

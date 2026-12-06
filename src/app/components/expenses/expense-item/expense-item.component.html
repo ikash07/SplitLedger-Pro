@@ -1,0 +1,153 @@
+<article class="wrapper">
+  <div
+    class="main-row"
+    role="button"
+    tabindex="0"
+    (click)="toggleExpanded()"
+    (keydown)="onKeyDown($event)"
+  >
+    <div class="left-cluster">
+      <div class="date-badge" [title]="fmtDate(expense().date)">
+        <span class="date-month">{{ dateParts().month }}</span>
+        <span class="date-day tabular-nums">{{ dateParts().day }}</span>
+      </div>
+
+      <div class="info-block">
+        <div class="title-line">
+          <span class="title">{{ expense().title }}</span>
+          <app-badge
+            [customBg]="categoryMeta().bg"
+            [customColor]="categoryMeta().color"
+            [customBorder]="categoryMeta().color + '30'"
+          >
+            {{ categoryMeta().label }}
+          </app-badge>
+        </div>
+
+        <div class="meta-line">
+          <span>
+            Paid by
+            <strong>
+              {{
+                expense().paidBy === activeUserId()
+                  ? 'You'
+                  : payer()?.name || 'Member'
+              }}
+            </strong>
+          </span>
+          <span class="dot">•</span>
+          <span>{{ splitLabel() }}</span>
+          @if (showGroupLink() && group(); as grp) {
+            <span class="dot">•</span>
+            <a
+              [routerLink]="['/groups', grp.id]"
+              class="group-link"
+              (click)="$event.stopPropagation()"
+            >
+              {{ grp.name }}
+            </a>
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="right-cluster">
+      <div class="amount-column">
+        <div class="total-amount tabular-nums">
+          {{ fmtCurrency(expense().amount) }}
+        </div>
+        <div
+          class="personal-impact tabular-nums"
+          [class.lent]="personalDelta() > 0.01"
+          [class.borrowed]="personalDelta() < -0.01"
+          [class.neutral-impact]="
+            personalDelta() >= -0.01 && personalDelta() <= 0.01
+          "
+        >
+          @if (personalDelta() > 0.01) {
+            You lent {{ fmtCurrency(personalDelta()) }}
+          } @else if (personalDelta() < -0.01) {
+            You owe {{ fmtAbsCurrency(personalDelta()) }}
+          } @else if (activeShare() > 0) {
+            Settled on bill
+          } @else {
+            Not in split
+          }
+        </div>
+      </div>
+      <span class="chevron-box">
+        <lucide-icon
+          [img]="expanded() ? ChevronUpIcon : ChevronDownIcon"
+          [size]="18"
+        />
+      </span>
+    </div>
+  </div>
+
+  @if (expanded()) {
+    <div class="expanded-panel">
+      @if (expense().notes) {
+        <div class="notes-row">
+          <strong>Note:</strong> {{ expense().notes }}
+        </div>
+      }
+
+      <div class="splits-grid">
+        @for (split of expense().splits; track split.memberId) {
+          <div class="split-card">
+            <div class="split-member">
+              <app-avatar
+                [name]="memberName(split.memberId)"
+                [color]="memberColor(split.memberId)"
+                size="xs"
+              />
+              <div style="min-width: 0">
+                <div class="split-name">{{ memberName(split.memberId) }}</div>
+                @if (split.memberId === expense().paidBy) {
+                  <span class="paid-tag">Paid bill</span>
+                }
+              </div>
+            </div>
+            <div class="split-right">
+              <div class="split-share tabular-nums">
+                {{ fmtCurrency(split.amount) }}
+              </div>
+              <div class="split-pct tabular-nums">
+                {{ fmtPct(split.percentage) }}%
+              </div>
+            </div>
+          </div>
+        }
+      </div>
+
+      <div class="actions-bar">
+        <span class="recorded-meta">
+          Recorded for {{ fmtDate(expense().date) }} •
+          {{ expense().splits.length }} participants
+        </span>
+        <div class="action-btns">
+          @if (allowEdit()) {
+            <app-button
+              variant="secondary"
+              size="sm"
+              [icon]="PencilIcon"
+              (clicked)="editExpense.emit(expense())"
+            >
+              Edit
+            </app-button>
+          }
+          @if (allowDelete()) {
+            <app-button
+              variant="danger"
+              size="sm"
+              [icon]="Trash2Icon"
+              (clicked)="deleteExpense.emit(expense().id)"
+            >
+              Delete
+            </app-button>
+          }
+        </div>
+      </div>
+    </div>
+  }
+</article>
